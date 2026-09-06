@@ -27,8 +27,9 @@ with lightweight — it is what lightweight means here:
   independently useful; a consumer depends only on what it needs.
 - **Headless.** No TUI, ever — a ratatui dependency is exactly the weight wyvern
   refuses. Wyvern is a CLI + libraries; rich dashboards belong to `newt pilot`.
-- **Reuse, don't rebuild.** Stand on `agent-mesh-bus`, `agent-bridle-core`, and
-  dogfooded `newt worker` processes; wyvern writes orchestration glue only.
+- **Reuse, don't rebuild.** The reuse contract names `agent-mesh` and
+  `agent-bridle-core` as the dependencies to build on, not around — see
+  Positioning below for what's actually wired today versus contracted.
 - **No vendor code.** Pilots are chosen by capability + scorecard, never by
   provider; `grep` for provider names in non-test source returns zero.
 
@@ -36,23 +37,16 @@ with lightweight — it is what lightweight means here:
 
 - **Supersedes** the private `drake` swarm (no vendor pilots; the
   `drake-arbiter` vendor slots are obsolete).
-- **Dispatches** local-model [`newt-agent`](https://github.com/Gilamonster-Foundation/newt-agent)
-  instances as workers — dogfood, no third-party pilots.
-- **Rides** [`agent-mesh`](https://github.com/Gilamonster-Foundation/agent-mesh)
-  for coordination/airspace (cryptographic, broker-less).
-- **Leashes** workers through [`agent-bridle`](https://github.com/Gilamonster-Foundation/agent-bridle)
-  — capabilities enforced as `Caveats`, not ambient authority.
-
-## Build gates
-
-The airframe flies early; persistence lands last.
-
-- **Crawl** — charter + crate-map ADR + workspace scaffold; `cargo check` green.
-- **Walk** — one `TaskRequest` over agent-mesh → one `newt worker` → one
-  `TaskReply` → a single voter grades the patch.
-- **Run** — three pilots compete; quorum reaches consensus; scorecard records it.
-- **Fly** — the persistent-actor lifecycle (context/supervisor/mailbox/attach/
-  registry), multi-round refinement, splash policy.
+- **Capability ordering:** `wyvern-agent ≤ newt-agent ≤ gilamonster-agent`.
+  wyvern is the smallest chassis; newt is rebuilt on top of it, not the other
+  way around (absorption direction inverted 2026-08-17 — see
+  [`docs/CHARTER.md`](docs/CHARTER.md)); `gilamonster-agent` assembles newt +
+  wyvern + [`agent-mesh`](https://github.com/Gilamonster-Foundation/agent-mesh)
+  + [`agent-bridle`](https://github.com/Gilamonster-Foundation/agent-bridle).
+- **Reuse contract, not yet wired:** `agent-mesh` (coordination/airspace) and
+  `agent-bridle-core` (capability leash) are the intended dependencies; neither
+  is wired into the code today. wyvern takes no dependency on `newt-agent` or
+  `gilamonster-agent`.
 
 ## Documentation
 

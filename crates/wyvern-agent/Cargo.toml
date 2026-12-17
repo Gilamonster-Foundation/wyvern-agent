@@ -21,7 +21,9 @@ wyvern-wire.workspace = true
 wyvern-flight.workspace = true
 wyvern-dispatch.workspace = true
 wyvern-hangar.workspace = true
+wyvern-tools.workspace = true
 async-trait.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

@@ -41,7 +41,7 @@ mod mcp;
 mod sandbox;
 
 pub use core_tools::{EditTool, ExecTool, ReadTool, WriteTool};
-pub use mcp::McpBridge;
+pub use mcp::{McpBridge, ScriptedTool};
 pub use sandbox::Sandbox;
 
 /// The result of one tool invocation.

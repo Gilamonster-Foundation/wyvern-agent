@@ -218,9 +218,9 @@ mod tests {
 
     #[tokio::test]
     async fn bridge_coexists_with_core_tools() {
-        let sb = crate::sandbox::temp_sandbox("bridge-mix");
+        let mode = crate::mode::temp_confined("bridge-mix");
         let mut registry = ToolRegistry::new();
-        registry.mount_barest(sb).expect("mount core four");
+        registry.mount_barest(mode).expect("mount core four");
         let mut bridge = McpBridge::new();
         bridge.script(weather_tool()).expect("script weather");
         bridge.mount(&mut registry).expect("mount bridge");

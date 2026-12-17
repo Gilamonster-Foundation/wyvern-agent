@@ -25,24 +25,25 @@
 //! scripted stub that proves the shape a real stdio MCP client will
 //! fill later.
 //!
-//! ## Confinement (the bridle seam)
+//! ## Posture (ADR-0004)
 //!
-//! Every core tool is confined to a [`Sandbox`] root: paths are resolved
-//! and required to stay under the root before any I/O; `exec` takes an
-//! argv (never a shell-interpolated string) and runs with a timeout.
-//! When `agent-bridle` lands, these checks map onto `Caveats` — a
-//! bridled tool is just another registry entry, so the seam is this
-//! crate's [`Tool`] trait itself.
+//! The lexical sandbox of ADR-0003 is gone. Core tools run in a
+//! [`Mode`]: [`Mode::Yolo`] performs **no checks at all** — containment
+//! is the deployment's job (a container, OpenShell or equivalent);
+//! [`Mode::Confined`] keeps a minimal lexical root check as *hygiene*
+//! only, explicitly not a security boundary. When `agent-bridle` lands,
+//! a sound enforcement home for real caveats lives there — the seam is
+//! this crate's [`Tool`] trait itself.
 
 use async_trait::async_trait;
 
 mod core_tools;
+mod mode;
 mod mcp;
-mod sandbox;
 
 pub use core_tools::{EditTool, ExecTool, ReadTool, WriteTool};
+pub use mode::Mode;
 pub use mcp::{McpBridge, ScriptedTool};
-pub use sandbox::Sandbox;
 
 /// The result of one tool invocation.
 ///
@@ -71,8 +72,8 @@ pub enum ToolError {
     /// The tool was invoked with arguments that do not satisfy its
     /// schema (missing key, wrong type, unknown key).
     BadArgs(String),
-    /// A path argument escaped the sandbox root, or the sandbox itself
-    /// is misconfigured. Confinement is checked before any I/O.
+    /// A path argument escaped the confinement root (`Confined` mode
+    /// only — hygiene, not a security boundary; ADR-0004).
     OutsideSandbox(String),
     /// The referenced file does not exist (for tools that require one).
     NotFound(String),
@@ -120,8 +121,9 @@ pub trait Tool: Send + Sync {
     /// Invoke the tool with JSON arguments.
     ///
     /// Implementations must validate arguments against their schema and
-    /// return [`ToolError::BadArgs`] rather than panicking; confinement
-    /// failures return [`ToolError::OutsideSandbox`] before any I/O.
+    /// return [`ToolError::BadArgs`] rather than panicking; hygiene
+    /// failures in `Confined` mode return [`ToolError::OutsideSandbox`]
+    /// before any I/O (ADR-0004).
     async fn invoke(&self, args: serde_json::Value) -> Result<ToolResult, ToolError>;
 }
 
@@ -181,13 +183,15 @@ impl ToolRegistry {
         tool.invoke(args).await
     }
 
-    /// Mount the barest surface (ADR-0003): exactly `read`, `write`,
-    /// `edit`, and `exec`, confined to `sandbox`.
-    pub fn mount_barest(&mut self, sandbox: Sandbox) -> Result<(), ToolError> {
-        self.mount(Box::new(ReadTool::new(sandbox.clone())))?;
-        self.mount(Box::new(WriteTool::new(sandbox.clone())))?;
-        self.mount(Box::new(EditTool::new(sandbox.clone())))?;
-        self.mount(Box::new(ExecTool::new(sandbox)))?;
+    /// Mount the barest surface (ADR-0003) in the given posture
+    /// (ADR-0004): exactly `read`, `write`, `edit`, and `exec`, running
+    /// in `mode` — `Yolo` (no checks, container-supplied containment)
+    /// or `Confined` (lexical hygiene).
+    pub fn mount_barest(&mut self, mode: Mode) -> Result<(), ToolError> {
+        self.mount(Box::new(ReadTool::new(mode.clone())))?;
+        self.mount(Box::new(WriteTool::new(mode.clone())))?;
+        self.mount(Box::new(EditTool::new(mode.clone())))?;
+        self.mount(Box::new(ExecTool::new(mode)))?;
         Ok(())
     }
 }

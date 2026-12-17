@@ -51,11 +51,7 @@ pub trait ToolSource {
     fn listing(&self) -> Vec<(&str, serde_json::Value)>;
 
     /// Invoke a mounted tool by name.
-    async fn invoke(
-        &self,
-        name: &str,
-        args: serde_json::Value,
-    ) -> Result<ToolResult, ToolError>;
+    async fn invoke(&self, name: &str, args: serde_json::Value) -> Result<ToolResult, ToolError>;
 }
 
 #[async_trait]
@@ -64,11 +60,7 @@ impl ToolSource for ToolRegistry {
         ToolRegistry::listing(self)
     }
 
-    async fn invoke(
-        &self,
-        name: &str,
-        args: serde_json::Value,
-    ) -> Result<ToolResult, ToolError> {
+    async fn invoke(&self, name: &str, args: serde_json::Value) -> Result<ToolResult, ToolError> {
         ToolRegistry::invoke(self, name, args).await
     }
 }

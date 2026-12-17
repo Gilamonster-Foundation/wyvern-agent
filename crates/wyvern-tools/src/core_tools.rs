@@ -141,8 +141,7 @@ impl Tool for WriteTool {
             std::fs::create_dir_all(parent)
                 .map_err(|e| ToolError::Io(format!("{}: {e}", parent.display())))?;
         }
-        std::fs::write(&resolved, content)
-            .map_err(|e| ToolError::Io(format!("{path}: {e}")))?;
+        std::fs::write(&resolved, content).map_err(|e| ToolError::Io(format!("{path}: {e}")))?;
         Ok(ToolResult::ok(format!(
             "wrote {} bytes to {path}",
             content.len()
@@ -200,16 +199,13 @@ impl Tool for EditTool {
         let old = require_str(&args, "old_string")?.to_string();
         let new = require_str(&args, "new_string")?;
         if old.is_empty() {
-            return Err(ToolError::BadArgs(
-                "'old_string' must be non-empty".into(),
-            ));
+            return Err(ToolError::BadArgs("'old_string' must be non-empty".into()));
         }
         let resolved = self.mode.resolve(&path)?;
-        let current = std::fs::read_to_string(&resolved)
-            .map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => ToolError::NotFound(path.clone()),
-                _ => ToolError::Io(format!("{path}: {e}")),
-            })?;
+        let current = std::fs::read_to_string(&resolved).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => ToolError::NotFound(path.clone()),
+            _ => ToolError::Io(format!("{path}: {e}")),
+        })?;
         let hits = count_occurrences(&current, &old);
         if hits != 1 {
             return Err(ToolError::BadArgs(format!(
@@ -217,8 +213,7 @@ impl Tool for EditTool {
             )));
         }
         let updated = current.replacen(&old, new, 1);
-        std::fs::write(&resolved, updated)
-            .map_err(|e| ToolError::Io(format!("{path}: {e}")))?;
+        std::fs::write(&resolved, updated).map_err(|e| ToolError::Io(format!("{path}: {e}")))?;
         Ok(ToolResult::ok(format!(
             "edited {path}: replaced 1 occurrence"
         )))
@@ -275,9 +270,12 @@ impl Tool for ExecTool {
 
         let cwd = match args.get("cwd") {
             None | Some(Value::Null) => None,
-            Some(v) => Some(self.mode.resolve(v.as_str().ok_or_else(|| {
-                ToolError::BadArgs("'cwd' must be a string".into())
-            })?)?),
+            Some(v) => Some(
+                self.mode.resolve(
+                    v.as_str()
+                        .ok_or_else(|| ToolError::BadArgs("'cwd' must be a string".into()))?,
+                )?,
+            ),
         };
         if let Some(cwd) = cwd.as_deref() {
             cmd.current_dir(cwd);
@@ -434,7 +432,9 @@ mod tests {
         let root = mode.root().expect("confined").to_path_buf();
         let tool = WriteTool::new(mode);
         let result = tool
-            .invoke(args(json!({"path": "deep/dir/f.txt", "content": "payload"})))
+            .invoke(args(
+                json!({"path": "deep/dir/f.txt", "content": "payload"}),
+            ))
             .await
             .expect("write should succeed");
         assert!(result.output.contains("7 bytes"));
@@ -548,9 +548,7 @@ mod tests {
         // Canonicalize: on macOS the temp dir resolves through the
         // /var -> /private/var symlink, and `pwd` reports the physical
         // path.
-        let canonical = |p: &Path| {
-            std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
-        };
+        let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         assert_eq!(
             Path::new(result.output.trim()),
             canonical(mode.root().expect("confined")).as_path()
@@ -562,7 +560,9 @@ mod tests {
     async fn exec_times_out() {
         let tool = ExecTool::new(Mode::yolo());
         let err = tool
-            .invoke(args(json!({"argv": ["/bin/sleep", "30"], "timeout_ms": 200 })))
+            .invoke(args(
+                json!({"argv": ["/bin/sleep", "30"], "timeout_ms": 200 }),
+            ))
             .await
             .expect_err("timeout must fail");
         match err {

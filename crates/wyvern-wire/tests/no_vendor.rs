@@ -40,17 +40,19 @@ const VENDOR_TOKENS: &[&str] = &[
     "cohere",
 ];
 
-/// Walk up from this crate to the workspace `crates/` dir, then collect
-/// every `crates/*/src/**/*.rs` file.
+/// Walk up from this crate to the workspace root, then collect every
+/// `<crate>/src/**/*.rs` file across the whole workspace tree (not just
+/// under a top-level `crates/` dir).
 fn workspace_src_files() -> Vec<PathBuf> {
-    // CARGO_MANIFEST_DIR = .../crates/wyvern-wire
+    // CARGO_MANIFEST_DIR = <workspace root>/crates/wyvern-wire
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let crates_dir = manifest
+    let workspace_root = manifest
         .parent()
-        .expect("crate dir has a parent (crates/)")
+        .and_then(|p| p.parent())
+        .expect("crate dir is <root>/crates/wyvern-wire")
         .to_path_buf();
     let mut files = Vec::new();
-    collect_rs(&crates_dir, &mut files);
+    collect_rs(&workspace_root, &mut files);
     files
 }
 

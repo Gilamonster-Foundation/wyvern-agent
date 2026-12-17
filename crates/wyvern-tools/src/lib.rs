@@ -38,12 +38,12 @@
 use async_trait::async_trait;
 
 mod core_tools;
-mod mode;
 mod mcp;
+mod mode;
 
 pub use core_tools::{EditTool, ExecTool, ReadTool, WriteTool};
-pub use mode::Mode;
 pub use mcp::{McpBridge, ScriptedTool};
+pub use mode::Mode;
 
 /// The result of one tool invocation.
 ///
@@ -152,16 +152,16 @@ impl ToolRegistry {
 
     /// Look up a mounted tool by name.
     pub fn get(&self, name: &str) -> Option<&dyn Tool> {
-        self.tools.iter().map(|t| t.as_ref()).find(|t| t.name() == name)
+        self.tools
+            .iter()
+            .map(|t| t.as_ref())
+            .find(|t| t.name() == name)
     }
 
     /// Every mounted tool's `(name, schema)` — the listing a worker
     /// loop hands to its model.
     pub fn listing(&self) -> Vec<(&str, serde_json::Value)> {
-        self.tools
-            .iter()
-            .map(|t| (t.name(), t.schema()))
-            .collect()
+        self.tools.iter().map(|t| (t.name(), t.schema())).collect()
     }
 
     /// How many tools are mounted.
@@ -176,7 +176,11 @@ impl ToolRegistry {
 
     /// Invoke a mounted tool by name, or fail with
     /// [`ToolError::UnknownTool`].
-    pub async fn invoke(&self, name: &str, args: serde_json::Value) -> Result<ToolResult, ToolError> {
+    pub async fn invoke(
+        &self,
+        name: &str,
+        args: serde_json::Value,
+    ) -> Result<ToolResult, ToolError> {
         let tool = self
             .get(name)
             .ok_or_else(|| ToolError::UnknownTool(name.to_string()))?;

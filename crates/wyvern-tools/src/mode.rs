@@ -134,7 +134,8 @@ mod tests {
     fn yolo_returns_paths_untouched() {
         let mode = Mode::yolo();
         assert_eq!(
-            mode.resolve("relative/file.txt").expect("yolo never rejects"),
+            mode.resolve("relative/file.txt")
+                .expect("yolo never rejects"),
             PathBuf::from("relative/file.txt")
         );
         assert_eq!(

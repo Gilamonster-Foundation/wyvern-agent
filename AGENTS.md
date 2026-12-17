@@ -51,6 +51,20 @@ without attribution is indistinguishable from human work and breaks the
 ledger that tracks which model/harness/operator pair produced which change.
 Historical commits merged without trailers are a known gap; do not repeat it.
 
+## Agent identity and attribution
+
+Every agent working in this repository **must identify itself** — in comments
+on PRs and issues, and in commit attribution:
+
+- **In PR/issue comments and other human-facing text**, identify yourself with
+  your harness name, version, build hash, and model name, e.g.
+  `newt-agent v0.9.0 (b7092db2ab77), model qwen4-35b-a3b, operator hartsock`.
+  Never comment anonymously or under an invented identity.
+- **In commits**, the attribution trailers described above are the machine-
+  readable form of the same rule.
+- A change without an identified author is an orphan change: it cannot be
+  audited, reverted with confidence, or attributed to a decision-maker.
+
 ## Conventions reminder
 
 - One cohesive change per commit; commit, then move on. Never accumulate

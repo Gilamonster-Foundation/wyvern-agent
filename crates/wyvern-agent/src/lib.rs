@@ -38,6 +38,8 @@ use wyvern_hangar::{CandidateStore, HangarError};
 use wyvern_tools::{ToolError, ToolRegistry, ToolResult};
 use wyvern_wire::{SortieDebrief, SortieRequest, WireError};
 
+pub mod walk;
+
 /// The seam a worker loop uses to reach tools: a flat listing plus
 /// invocation by name (ADR-0003).
 ///

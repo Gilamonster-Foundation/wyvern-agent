@@ -1,10 +1,11 @@
 # wyvern-agent
 
-> A minimalist, **headless** airframe for agent-to-agent coordinated **sorties** —
-> the drake-swarm lessons, decomposed into small reusable crates on an open
-> substrate.
+> A minimalist, **headless** airframe and the smallest chassis of the agent
+> line — the drake-swarm lessons, decomposed into small reusable crates on an
+> open substrate.
 
-**Status:** chartered (2026-06-04) — see [`docs/CHARTER.md`](docs/CHARTER.md)
+**Status:** chartered (2026-06-04), **amended 2026-08-17** — see
+[`docs/CHARTER.md`](docs/CHARTER.md) and its supersession notice.
 
 ## What this is
 
@@ -53,6 +54,7 @@ with lightweight — it is what lightweight means here:
 - [`docs/CHARTER.md`](docs/CHARTER.md) — mission, roles, the seven tenets, the
   12-crate map, the reuse contract, and the build gates.
 - [`docs/decisions/`](docs/decisions/) — ADRs (ADR-0001 persistent context,
-  ADR-0002 crate map).
+  ADR-0002 crate map, ADR-0003 barest tools + MCP, ADR-0004 yolo/container
+  containment).
 - [`docs/MIGRATION_BACKLOG.md`](docs/MIGRATION_BACKLOG.md) — drake-era design
   docs feeding the rewrite (revise-don't-copy; go-public scrub before public).

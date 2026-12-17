@@ -24,9 +24,25 @@ Rules:
   lines of the commit message before pushing.
 - Brokered commits are stamped automatically; verify the stamped trailer block
   matches the ledger rather than hand-editing it.
+- **Blank line before the trailers**: there must be an empty line between the
+  commit subject/body and the attribution block. Without it, GitHub does not
+  recognize the `Co-authored-by:` lines and the co-author avatars never render.
+  A correct message ends like this:
+
+  ```text
+  subject line
+
+  Body text if any.
+
+  Co-authored-by: <model> ...
+  Co-authored-by: <operator> ...
+  Harness: newt-agent v<version> (<build>) | Model: <model> | Operator: <operator>
+  ```
+
 - **Check before you push**: `git log --format='%B' -1` on each new commit
-  should end with the `Co-authored-by:` model line, the operator line, and the
-  `Harness:` line. If it doesn't, amend before force-pushing or pushing.
+  should end with a blank line, then the `Co-authored-by:` model line, the
+  operator line, and the `Harness:` line. If it doesn't, amend before
+  force-pushing or pushing.
 
 ## Why this matters
 

@@ -336,7 +336,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut registry = ToolRegistry::new();
         registry
-            .mount_barest(wyvern_tools::Sandbox::new(&dir))
+            .mount_barest(wyvern_tools::Mode::confined(&dir))
             .expect("mount core four");
         let mut bridge = wyvern_tools::McpBridge::new();
         let weather = wyvern_tools::ScriptedTool::new(

@@ -22,10 +22,22 @@ use wyvern_agent::{DragonRider, ScriptedGrader, ToolSource};
 use wyvern_dispatch::StubDispatcher;
 use wyvern_flight::{Flight, Outcome, Phase};
 use wyvern_hangar::InMemoryHangar;
-use wyvern_tools::{McpBridge, Sandbox, ScriptedTool, ToolRegistry};
+use wyvern_tools::{McpBridge, Mode, ScriptedTool, ToolRegistry};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // --yolo (ADR-0004): the core four run with NO path checks; the
+    // container (OpenShell or equivalent) is the boundary. Without the
+    // flag the agent runs in Confined mode — lexical hygiene only,
+    // explicitly not a security boundary.
+    let yolo = std::env::args().any(|a| a == "--yolo");
+    let mode = if yolo {
+        println!("[wyvern] --yolo: no sandbox; containment is the container's job");
+        Mode::yolo()
+    } else {
+        Mode::confined(std::env::temp_dir().join("wyvern-agent-demo"))
+    };
+
     let flight = Flight::new(vec![
         Phase::new("scaffold the engine", 3),
         Phase::new("debrief the calibration log", 3),
@@ -42,12 +54,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[wyvern] calibration log:");
     println!("{}", report.log.to_ndjson());
 
-    // Mount the barest tool surface (ADR-0003): the core four plus one
-    // MCP-bridged capability, reached through the ToolSource seam.
-    let sandbox_dir = std::env::temp_dir().join("wyvern-agent-demo");
-    std::fs::create_dir_all(&sandbox_dir)?;
+    // Mount the barest tool surface (ADR-0003) in the chosen posture
+    // (ADR-0004): the core four plus one MCP-bridged capability,
+    // reached through the ToolSource seam.
+    if let Some(root) = mode.root() {
+        std::fs::create_dir_all(root)?;
+    }
     let mut registry = ToolRegistry::new();
-    registry.mount_barest(Sandbox::new(&sandbox_dir))?;
+    registry.mount_barest(mode)?;
     let mut bridge = McpBridge::new();
     let weather_tool = ScriptedTool::new(
         "weather",

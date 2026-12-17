@@ -10,9 +10,11 @@
 
 //! The core four (ADR-0003): `read`, `write`, `edit`, `exec`.
 //!
-//! Every path-taking tool resolves through the [`Sandbox`] *before any
-//! I/O*; `exec` takes an argv (never a shell-interpolated string) and
-//! runs confined to the sandbox root with a timeout.
+//! Path handling is delegated to [`Mode`] (ADR-0004): in [`Mode::Yolo`]
+//! there are no checks at all — the container is the boundary; in
+//! [`Mode::Confined`] paths resolve against a root lexically, as
+//! hygiene. `exec` takes an argv (never a shell-interpolated string)
+//! and runs with a timeout in both modes.
 
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -20,7 +22,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use crate::{Sandbox, Tool, ToolError, ToolResult};
+use crate::{Mode, Tool, ToolError, ToolResult};
 
 /// Default read cap: 256 KiB. Bounded so a stray huge file cannot flood
 /// the context window.
@@ -53,15 +55,15 @@ fn opt_u64(args: &Value, key: &str, default: u64) -> Result<u64, ToolError> {
     }
 }
 
-/// `read` — read a bounded text file inside the sandbox.
+/// `read` — read a bounded text file.
 pub struct ReadTool {
-    sandbox: Sandbox,
+    mode: Mode,
 }
 
 impl ReadTool {
-    /// Mount a read tool confined to `sandbox`.
-    pub fn new(sandbox: Sandbox) -> Self {
-        ReadTool { sandbox }
+    /// Mount a read tool running in `mode`.
+    pub fn new(mode: Mode) -> Self {
+        ReadTool { mode }
     }
 }
 
@@ -75,7 +77,7 @@ impl Tool for ReadTool {
         json!({
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "File to read, relative to the sandbox root."},
+                "path": {"type": "string", "description": "File to read."},
                 "max_bytes": {"type": "integer", "description": "Byte cap (default 262144)."}
             },
             "required": ["path"]
@@ -85,7 +87,7 @@ impl Tool for ReadTool {
     async fn invoke(&self, args: Value) -> Result<ToolResult, ToolError> {
         let path = require_str(&args, "path")?.to_string();
         let max_bytes = opt_u64(&args, "max_bytes", DEFAULT_MAX_BYTES)?;
-        let resolved = self.sandbox.resolve(&path)?;
+        let resolved = self.mode.resolve(&path)?;
         let bytes = std::fs::read(&resolved).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => ToolError::NotFound(path.clone()),
             _ => ToolError::Io(format!("{path}: {e}")),
@@ -102,15 +104,15 @@ impl Tool for ReadTool {
     }
 }
 
-/// `write` — write (or overwrite) a whole file inside the sandbox.
+/// `write` — write (or overwrite) a whole file.
 pub struct WriteTool {
-    sandbox: Sandbox,
+    mode: Mode,
 }
 
 impl WriteTool {
-    /// Mount a write tool confined to `sandbox`.
-    pub fn new(sandbox: Sandbox) -> Self {
-        WriteTool { sandbox }
+    /// Mount a write tool running in `mode`.
+    pub fn new(mode: Mode) -> Self {
+        WriteTool { mode }
     }
 }
 
@@ -124,7 +126,7 @@ impl Tool for WriteTool {
         json!({
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "File to write, relative to the sandbox root; parents are created."},
+                "path": {"type": "string", "description": "File to write; parents are created."},
                 "content": {"type": "string", "description": "Full file contents."}
             },
             "required": ["path", "content"]
@@ -134,7 +136,7 @@ impl Tool for WriteTool {
     async fn invoke(&self, args: Value) -> Result<ToolResult, ToolError> {
         let path = require_str(&args, "path")?.to_string();
         let content = require_str(&args, "content")?;
-        let resolved = self.sandbox.resolve(&path)?;
+        let resolved = self.mode.resolve(&path)?;
         if let Some(parent) = resolved.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| ToolError::Io(format!("{}: {e}", parent.display())))?;
@@ -149,15 +151,15 @@ impl Tool for WriteTool {
 }
 
 /// `edit` — replace exactly one occurrence of an exact string in a
-/// file inside the sandbox.
+/// file.
 pub struct EditTool {
-    sandbox: Sandbox,
+    mode: Mode,
 }
 
 impl EditTool {
-    /// Mount an edit tool confined to `sandbox`.
-    pub fn new(sandbox: Sandbox) -> Self {
-        EditTool { sandbox }
+    /// Mount an edit tool running in `mode`.
+    pub fn new(mode: Mode) -> Self {
+        EditTool { mode }
     }
 }
 
@@ -185,7 +187,7 @@ impl Tool for EditTool {
         json!({
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Existing file to edit, relative to the sandbox root."},
+                "path": {"type": "string", "description": "Existing file to edit."},
                 "old_string": {"type": "string", "description": "Exact text to replace; must occur exactly once."},
                 "new_string": {"type": "string", "description": "Replacement text."}
             },
@@ -202,7 +204,7 @@ impl Tool for EditTool {
                 "'old_string' must be non-empty".into(),
             ));
         }
-        let resolved = self.sandbox.resolve(&path)?;
+        let resolved = self.mode.resolve(&path)?;
         let current = std::fs::read_to_string(&resolved)
             .map_err(|e| match e.kind() {
                 std::io::ErrorKind::NotFound => ToolError::NotFound(path.clone()),
@@ -223,16 +225,16 @@ impl Tool for EditTool {
     }
 }
 
-/// `exec` — run a command (argv, never shell-interpolated) confined to
-/// the sandbox root, with a timeout.
+/// `exec` — run a command (argv, never shell-interpolated) with a
+/// timeout. No path policy in either mode (ADR-0004).
 pub struct ExecTool {
-    sandbox: Sandbox,
+    mode: Mode,
 }
 
 impl ExecTool {
-    /// Mount an exec tool confined to `sandbox`.
-    pub fn new(sandbox: Sandbox) -> Self {
-        ExecTool { sandbox }
+    /// Mount an exec tool running in `mode`.
+    pub fn new(mode: Mode) -> Self {
+        ExecTool { mode }
     }
 }
 
@@ -247,7 +249,7 @@ impl Tool for ExecTool {
             "type": "object",
             "properties": {
                 "argv": {"type": "array", "items": {"type": "string"}, "description": "Command and arguments (no shell interpolation)."},
-                "cwd": {"type": "string", "description": "Working directory inside the sandbox (default: the sandbox root)."},
+                "cwd": {"type": "string", "description": "Working directory (default: the process working directory)."},
                 "timeout_ms": {"type": "integer", "description": "Timeout in milliseconds (default 30000, max 300000)."}
             },
             "required": ["argv"]
@@ -273,11 +275,13 @@ impl Tool for ExecTool {
 
         let cwd = match args.get("cwd") {
             None | Some(Value::Null) => None,
-            Some(v) => Some(self.sandbox.resolve(v.as_str().ok_or_else(|| {
+            Some(v) => Some(self.mode.resolve(v.as_str().ok_or_else(|| {
                 ToolError::BadArgs("'cwd' must be a string".into())
             })?)?),
         };
-        cmd.current_dir(cwd.as_deref().unwrap_or_else(|| self.sandbox.root()));
+        if let Some(cwd) = cwd.as_deref() {
+            cmd.current_dir(cwd);
+        }
 
         let timeout_ms = opt_u64(&args, "timeout_ms", DEFAULT_TIMEOUT_MS)?;
         if timeout_ms > MAX_TIMEOUT_MS {
@@ -344,7 +348,7 @@ impl Tool for ExecTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sandbox::temp_sandbox;
+    use crate::mode::temp_confined;
     use std::path::Path;
 
     fn args(v: Value) -> Value {
@@ -353,9 +357,10 @@ mod tests {
 
     #[tokio::test]
     async fn read_returns_file_contents() {
-        let sb = temp_sandbox("read-ok");
-        std::fs::write(sb.root().join("a.txt"), "hello").unwrap();
-        let tool = ReadTool::new(sb.clone());
+        let mode = temp_confined("read-ok");
+        let root = mode.root().expect("confined").to_path_buf();
+        std::fs::write(root.join("a.txt"), "hello").unwrap();
+        let tool = ReadTool::new(mode);
         let result = tool
             .invoke(args(json!({"path": "a.txt"})))
             .await
@@ -365,8 +370,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_missing_file_is_not_found() {
-        let sb = temp_sandbox("read-missing");
-        let tool = ReadTool::new(sb);
+        let tool = ReadTool::new(temp_confined("read-missing"));
         let err = tool
             .invoke(args(json!({"path": "ghost.txt"})))
             .await
@@ -375,9 +379,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_escape_is_rejected_before_io() {
-        let sb = temp_sandbox("read-escape");
-        let tool = ReadTool::new(sb);
+    async fn confined_read_escape_is_rejected_before_io() {
+        let tool = ReadTool::new(temp_confined("read-escape"));
         let err = tool
             .invoke(args(json!({"path": "../outside.txt"})))
             .await
@@ -385,11 +388,39 @@ mod tests {
         assert!(matches!(err, ToolError::OutsideSandbox(_)));
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn yolo_read_reaches_outside_the_demo_root() {
+        // The yolo proof (ADR-0004): a path the confined mode would
+        // reject is used as given. This only "escapes" a temp root —
+        // containment is the deployment's job.
+        let dir = std::env::temp_dir().join(format!(
+            "wyvern-yolo-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let outside = dir.join("outside.txt");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&outside, "no boundary").unwrap();
+        let tool = ReadTool::new(Mode::yolo());
+        let result = tool
+            .invoke(args(json!({"path": outside.to_str().unwrap()})))
+            .await
+            .expect("yolo reads wherever the OS points");
+        assert_eq!(result.output, "no boundary");
+        let _ = std::fs::remove_file(&outside);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
     #[tokio::test]
     async fn read_enforces_byte_cap() {
-        let sb = temp_sandbox("read-cap");
-        std::fs::write(sb.root().join("big.txt"), "x".repeat(100)).unwrap();
-        let tool = ReadTool::new(sb);
+        let mode = temp_confined("read-cap");
+        let root = mode.root().expect("confined").to_path_buf();
+        std::fs::write(root.join("big.txt"), "x".repeat(100)).unwrap();
+        let tool = ReadTool::new(mode);
         let err = tool
             .invoke(args(json!({"path": "big.txt", "max_bytes": 10})))
             .await
@@ -399,23 +430,23 @@ mod tests {
 
     #[tokio::test]
     async fn write_creates_parents_and_reports_bytes() {
-        let sb = temp_sandbox("write-ok");
-        let tool = WriteTool::new(sb.clone());
+        let mode = temp_confined("write-ok");
+        let root = mode.root().expect("confined").to_path_buf();
+        let tool = WriteTool::new(mode);
         let result = tool
             .invoke(args(json!({"path": "deep/dir/f.txt", "content": "payload"})))
             .await
             .expect("write should succeed");
         assert!(result.output.contains("7 bytes"));
         assert_eq!(
-            std::fs::read_to_string(sb.root().join("deep/dir/f.txt")).unwrap(),
+            std::fs::read_to_string(root.join("deep/dir/f.txt")).unwrap(),
             "payload"
         );
     }
 
     #[tokio::test]
-    async fn write_escape_is_rejected() {
-        let sb = temp_sandbox("write-escape");
-        let tool = WriteTool::new(sb);
+    async fn confined_write_escape_is_rejected() {
+        let tool = WriteTool::new(temp_confined("write-escape"));
         let err = tool
             .invoke(args(json!({"path": "/tmp/evil.txt", "content": "x"})))
             .await
@@ -425,9 +456,10 @@ mod tests {
 
     #[tokio::test]
     async fn edit_replaces_single_occurrence() {
-        let sb = temp_sandbox("edit-ok");
-        std::fs::write(sb.root().join("f.txt"), "alpha beta gamma").unwrap();
-        let tool = EditTool::new(sb.clone());
+        let mode = temp_confined("edit-ok");
+        let root = mode.root().expect("confined").to_path_buf();
+        std::fs::write(root.join("f.txt"), "alpha beta gamma").unwrap();
+        let tool = EditTool::new(mode);
         let result = tool
             .invoke(args(json!({
                 "path": "f.txt",
@@ -438,16 +470,17 @@ mod tests {
             .expect("edit should succeed");
         assert!(result.output.contains("replaced 1 occurrence"));
         assert_eq!(
-            std::fs::read_to_string(sb.root().join("f.txt")).unwrap(),
+            std::fs::read_to_string(root.join("f.txt")).unwrap(),
             "alpha BETA gamma"
         );
     }
 
     #[tokio::test]
     async fn edit_rejects_ambiguous_match() {
-        let sb = temp_sandbox("edit-ambiguous");
-        std::fs::write(sb.root().join("f.txt"), "ha ha").unwrap();
-        let tool = EditTool::new(sb.clone());
+        let mode = temp_confined("edit-ambiguous");
+        let root = mode.root().expect("confined").to_path_buf();
+        std::fs::write(root.join("f.txt"), "ha ha").unwrap();
+        let tool = EditTool::new(mode);
         let err = tool
             .invoke(args(json!({
                 "path": "f.txt",
@@ -459,15 +492,14 @@ mod tests {
         assert!(matches!(err, ToolError::BadArgs(_)));
         // File untouched.
         assert_eq!(
-            std::fs::read_to_string(sb.root().join("f.txt")).unwrap(),
+            std::fs::read_to_string(root.join("f.txt")).unwrap(),
             "ha ha"
         );
     }
 
     #[tokio::test]
     async fn edit_missing_file_is_not_found() {
-        let sb = temp_sandbox("edit-missing");
-        let tool = EditTool::new(sb);
+        let tool = EditTool::new(temp_confined("edit-missing"));
         let err = tool
             .invoke(args(json!({
                 "path": "ghost.txt",
@@ -482,8 +514,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn exec_runs_argv_without_shell() {
-        let sb = temp_sandbox("exec-ok");
-        let tool = ExecTool::new(sb);
+        let tool = ExecTool::new(Mode::yolo());
         // `echo` receives its argument as one argv entry; a shell would
         // have split it, but we never invoke a shell.
         let result = tool
@@ -496,8 +527,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn exec_reports_nonzero_exit() {
-        let sb = temp_sandbox("exec-exit");
-        let tool = ExecTool::new(sb);
+        let tool = ExecTool::new(Mode::yolo());
         let result = tool
             .invoke(args(json!({"argv": ["/bin/sh", "-c", "exit 3"] })))
             .await
@@ -508,11 +538,11 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn exec_runs_with_sandbox_as_cwd() {
-        let sb = temp_sandbox("exec-cwd");
-        let tool = ExecTool::new(sb.clone());
+    async fn exec_confined_cwd_resolves_through_the_mode() {
+        let mode = temp_confined("exec-cwd");
+        let tool = ExecTool::new(mode.clone());
         let result = tool
-            .invoke(args(json!({"argv": ["/bin/pwd"] })))
+            .invoke(args(json!({"argv": ["/bin/pwd"], "cwd": "." })))
             .await
             .expect("exec should succeed");
         // Canonicalize: on macOS the temp dir resolves through the
@@ -523,15 +553,14 @@ mod tests {
         };
         assert_eq!(
             Path::new(result.output.trim()),
-            canonical(sb.root()).as_path()
+            canonical(mode.root().expect("confined")).as_path()
         );
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn exec_times_out() {
-        let sb = temp_sandbox("exec-timeout");
-        let tool = ExecTool::new(sb);
+        let tool = ExecTool::new(Mode::yolo());
         let err = tool
             .invoke(args(json!({"argv": ["/bin/sleep", "30"], "timeout_ms": 200 })))
             .await
@@ -544,8 +573,7 @@ mod tests {
 
     #[tokio::test]
     async fn exec_rejects_empty_argv() {
-        let sb = temp_sandbox("exec-empty");
-        let tool = ExecTool::new(sb);
+        let tool = ExecTool::new(Mode::yolo());
         let err = tool
             .invoke(args(json!({"argv": [] })))
             .await
@@ -555,8 +583,7 @@ mod tests {
 
     #[tokio::test]
     async fn exec_rejects_oversized_timeout() {
-        let sb = temp_sandbox("exec-timeout-cap");
-        let tool = ExecTool::new(sb);
+        let tool = ExecTool::new(Mode::yolo());
         let err = tool
             .invoke(args(json!({"argv": ["/bin/true"], "timeout_ms": 999_999 })))
             .await

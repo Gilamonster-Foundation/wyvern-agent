@@ -5,6 +5,7 @@ members = [
     "crates/wyvern-flight",
     "crates/wyvern-dispatch",
     "crates/wyvern-hangar",
+    "crates/wyvern-tools",
     "crates/wyvern-agent",
 ]
 
@@ -21,8 +22,10 @@ wyvern-wire = { path = "crates/wyvern-wire", version = "0.6.20260608" }
 wyvern-flight = { path = "crates/wyvern-flight", version = "0.6.20260608" }
 wyvern-dispatch = { path = "crates/wyvern-dispatch", version = "0.6.20260608" }
 wyvern-hangar = { path = "crates/wyvern-hangar", version = "0.6.20260608" }
+wyvern-tools = { path = "crates/wyvern-tools", version = "0.6.20260608" }
 async-trait = "0.1"
 blake3 = "1"
+serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [profile.release]

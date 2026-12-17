@@ -35,7 +35,43 @@ use wyvern_flight::{
     CalibrationEntry, CalibrationLog, Flight, FlightState, FlightStatus, Outcome, PhaseWalker,
 };
 use wyvern_hangar::{CandidateStore, HangarError};
+use wyvern_tools::{ToolError, ToolRegistry, ToolResult};
 use wyvern_wire::{SortieDebrief, SortieRequest, WireError};
+
+/// The seam a worker loop uses to reach tools: a flat listing plus
+/// invocation by name (ADR-0003).
+///
+/// The reference implementation is [`ToolRegistry`] (core four plus any
+/// MCP-bridged mounts); a real deployment may front it with a bridled
+/// worker pool later. The loop sees only this trait — never which tools
+/// are core and which are bridged.
+#[async_trait]
+pub trait ToolSource {
+    /// Every mounted tool's `(name, schema)`.
+    fn listing(&self) -> Vec<(&str, serde_json::Value)>;
+
+    /// Invoke a mounted tool by name.
+    async fn invoke(
+        &self,
+        name: &str,
+        args: serde_json::Value,
+    ) -> Result<ToolResult, ToolError>;
+}
+
+#[async_trait]
+impl ToolSource for ToolRegistry {
+    fn listing(&self) -> Vec<(&str, serde_json::Value)> {
+        ToolRegistry::listing(self)
+    }
+
+    async fn invoke(
+        &self,
+        name: &str,
+        args: serde_json::Value,
+    ) -> Result<ToolResult, ToolError> {
+        ToolRegistry::invoke(self, name, args).await
+    }
+}
 
 /// Decides an [`Outcome`] for a debrief. The real arbiter quorum
 /// (tallying many voter [`Verdict`](wyvern_wire::Verdict)s) implements
@@ -283,5 +319,49 @@ mod tests {
             err,
             RideError::Dispatch(DispatchError::Empty(WireError::EmptyDiff))
         );
+    }
+
+    #[tokio::test]
+    async fn tool_source_seam_lists_core_and_bridged_tools() {
+        // The ToolSource seam (ADR-0003): a worker loop reaches the
+        // barest four plus any MCP-bridged mounts through one trait.
+        let dir = std::env::temp_dir().join(format!(
+            "wyvern-agent-toolsrc-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut registry = ToolRegistry::new();
+        registry
+            .mount_barest(wyvern_tools::Mode::confined(&dir))
+            .expect("mount core four");
+        let mut bridge = wyvern_tools::McpBridge::new();
+        let weather = wyvern_tools::ScriptedTool::new(
+            "weather",
+            serde_json::json!({"type": "object", "properties": {"city": {"type": "string"}}}),
+            "sunny, 21c",
+        )
+        .expect("valid script");
+        bridge.script(weather).expect("script weather");
+        bridge.mount(&mut registry).expect("mount bridge");
+
+        let names: Vec<&str> = registry.listing().iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, vec!["read", "write", "edit", "exec", "weather"]);
+
+        let weather = registry
+            .invoke("weather", serde_json::json!({"city": "Reykjavik"}))
+            .await
+            .expect("bridged invoke");
+        assert_eq!(weather.output, "sunny, 21c");
+
+        let err = registry
+            .invoke("teleport", serde_json::json!({}))
+            .await
+            .expect_err("unknown tool must fail through the seam");
+        assert!(matches!(err, ToolError::UnknownTool(_)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

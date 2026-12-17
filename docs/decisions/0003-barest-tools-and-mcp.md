@@ -1,6 +1,9 @@
 # ADR-0003: The Barest Tool Surface and MCP for Everything Else
 
 > **Status:** Accepted
+> **Amended by:** [ADR-0004](0004-yolo-mode-container-containment.md) —
+> confinement is hygiene (`Confined` mode) or absent (`--yolo`); the
+> container is the boundary.
 > **Date:** 2026-12-16
 > **Repo:** `Gilamonster-Foundation/wyvern-agent`
 > **Supersedes:** the rich built-in tool surface carried by the sibling

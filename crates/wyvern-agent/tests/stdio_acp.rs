@@ -27,23 +27,24 @@ use wyvern_wire::SortieRequest;
 
 /// Locate the scripted-worker binary built alongside the tests.
 ///
-/// The scripted worker is an example of the `wyvern-agent` package, so
-/// resolve it from the test's executable dir: `<target>/debug/deps/<test>` →
-/// `<target>/debug/examples/scripted_worker`.
+/// The scripted worker is an example of the `wyvern-agent` package, which
+/// lives at `<target>/debug/examples/scripted_worker`. The test executable
+/// itself is not always directly under `target/debug` (CI runs it from
+/// `target/debug/build/wyvern-agent/<hash>/out/`), so walk up from the
+/// executable dir until an `examples/scripted_worker` sibling exists.
 fn scripted_worker_bin() -> std::path::PathBuf {
     let test_exe = std::env::current_exe().expect("test binary path");
-    let deps_dir = test_exe.parent().expect("test binary dir");
-    let target_debug = deps_dir.parent().expect("target/debug");
-    let bin = target_debug.join(format!(
-        "examples/scripted_worker{}",
-        std::env::consts::EXE_SUFFIX
-    ));
-    assert!(
-        bin.exists(),
-        "scripted worker example not found at {:?} — run `cargo build -p wyvern-agent --examples`",
-        bin
-    );
-    bin
+    let mut dir = test_exe.parent().expect("test binary dir");
+    loop {
+        let bin = dir.join(format!(
+            "examples/scripted_worker{}",
+            std::env::consts::EXE_SUFFIX
+        ));
+        if bin.exists() {
+            return bin;
+        }
+        dir = dir.parent().expect("walk up to filesystem root");
+    }
 }
 
 #[tokio::test]

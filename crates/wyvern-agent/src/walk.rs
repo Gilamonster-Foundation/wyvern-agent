@@ -140,7 +140,7 @@ impl StdioAcpClient {
         workspace: &Path,
         request: &SortieRequest,
     ) -> Result<WorkerReply, DispatchError> {
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::io::{AsyncBufReadExt, BufReader};
         use tokio::process::Command;
 
         let mut child = Command::new(&self.worker_bin)
@@ -228,7 +228,14 @@ impl StdioAcpClient {
             .unwrap_or(diff.trim().is_empty());
 
         // Close the session and let the worker exit.
-        let _ = stdin.shutdown().await;
+        //
+        // Drop stdin BEFORE waiting: on unix, tokio's ChildStdin
+        // poll_shutdown is a no-op, so shutdown() alone leaves the pipe
+        // open while `stdin` is still in scope. The worker then blocks
+        // reading stdin for EOF and the client blocks in wait(): a
+        // deadlock that would hang every sortie. Dropping stdin closes
+        // the pipe, the worker sees EOF and exits.
+        drop(stdin);
         // Reap the worker with a bounded wait: a worker that ignores
         // stdin EOF must not hang the dispatcher (finding 6). On
         // timeout the child is killed (kill_on_drop guarantees no

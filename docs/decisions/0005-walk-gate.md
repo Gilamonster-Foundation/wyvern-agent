@@ -4,6 +4,30 @@
 **Issue:** [#24](https://github.com/Gilamonster-Foundation/wyvern-agent/issues/24)
 **Build gate:** Walk
 
+## Decision by operator: the dispatcher stays (Road A)
+
+The 2026-08-17 charter amendment (supersession notice) inverts the role
+direction — wyvern as the dispatched worker, no dependency on newt or
+gilamonster — which on a literal reading supersedes the dispatcher direction
+of issue #24 that this ADR proves.
+
+**By operator decision of 2026-12-17, this ADR proceeds with the #24
+dispatcher.** The reconciliation:
+
+- Wyvern takes **no crate dependency** on newt or gilamonster (this work adds
+  none, and must keep it that way).
+- The worker is reached through the **`SortieDispatcher`/`AcpClient` seam**.
+  `newt worker` over ACP/stdio is **one runtime worker** behind that seam —
+  named by binary, never linked.
+- The charter, README and ADR-0002 are amended to match in the companion
+  docs PR ([#62](https://github.com/Gilamonster-Foundation/wyvern-agent/pull/62)),
+  which also lands [ADR-0006 — roles are composable](0006-roles-are-composable.md):
+  the dispatcher/worker roles compose at runtime and do not require the
+  crate-level dependency the supersession notice barred.
+
+This ADR therefore stands as the Walk-gate proof for the #24 direction, with
+the seam discipline above as the boundary condition.
+
 ## Context
 
 The charter's build gates walk Crawl → Walk → Run → Fly. The **Walk** gate is
@@ -103,9 +127,12 @@ local inference backend on `PATH`).
 
 ## Acceptance (issue #24)
 
-- [x] end-to-end test runs the dispatch → grade → splash loop
-      (engine path proved; real-worker path is the same seam with
-      `StdioAcpClient`)
+- [ ] end-to-end test runs a **real `newt worker`**: one `TaskRequest` → one
+      worker → one `TaskReply`, graded → splashed.
+      (The engine path is proved end to end through the `AcpClient` seam with
+      a deterministic fake; the real-`newt-worker` run needs the binary + a
+      local inference backend and is the operator's deployment step. Tracked
+      as a follow-up on #24.)
 - [x] produces a verdict from a patch (`SingleVoterArbiter`, patch-first)
 - [x] documented as the Walk-gate proof (this ADR)
 - [x] workers edit files only (patch, not prose); empty diff is a crash

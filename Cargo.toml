@@ -7,7 +7,7 @@ members = [
     "crates/wyvern-hangar",
     "crates/wyvern-tools",
     "crates/wyvern-agent",
-    "crates/wyvern-scripted-worker",
+
 ]
 
 [workspace.package]

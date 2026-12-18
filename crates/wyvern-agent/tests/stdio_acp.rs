@@ -27,20 +27,20 @@ use wyvern_wire::SortieRequest;
 
 /// Locate the scripted-worker binary built alongside the tests.
 ///
-/// The scripted worker is a sibling crate's bin, so resolve it from the
-/// test's executable dir: `<target>/debug/deps/<test>` →
-/// `<target>/debug/wyvern-scripted-worker`.
+/// The scripted worker is an example of the `wyvern-agent` package, so
+/// resolve it from the test's executable dir: `<target>/debug/deps/<test>` →
+/// `<target>/debug/examples/scripted_worker`.
 fn scripted_worker_bin() -> std::path::PathBuf {
     let test_exe = std::env::current_exe().expect("test binary path");
     let deps_dir = test_exe.parent().expect("test binary dir");
     let target_debug = deps_dir.parent().expect("target/debug");
     let bin = target_debug.join(format!(
-        "wyvern-scripted-worker{}",
+        "examples/scripted_worker{}",
         std::env::consts::EXE_SUFFIX
     ));
     assert!(
         bin.exists(),
-        "scripted worker binary not found at {:?} — run `cargo build -p wyvern-scripted-worker`",
+        "scripted worker example not found at {:?} — run `cargo build -p wyvern-agent --examples`",
         bin
     );
     bin

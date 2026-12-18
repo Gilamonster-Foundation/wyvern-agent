@@ -210,7 +210,20 @@ impl StdioAcpClient {
             "params": {"session_id": session_id, "prompt": request.goal()}
         });
         write_line(&mut stdin, &prompt).await?;
-        let reply = read_result(&mut lines).await?;
+        // Finding 6 (part 2): bound the prompt turn itself, not just
+        // the child reaping. A stalled backend that never answers the
+        // prompt must not hang the ride — the timeout converts the
+        // stall into a dispatch error and kill_on_drop reaps the
+        // worker. Bounded generously: one inference turn legitimately
+        // takes minutes.
+        let reply =
+            tokio::time::timeout(std::time::Duration::from_secs(300), read_result(&mut lines))
+                .await
+                .map_err(|_| {
+                    DispatchError::WorkerFailed(
+                        "worker did not answer the prompt within 300s; backend stalled".to_string(),
+                    )
+                })??;
 
         let model_id = reply
             .get("model_id")

@@ -42,6 +42,11 @@ pub enum DispatchError {
     /// The transport seam is not implemented in this build. The real
     /// agent-mesh transport replaces this.
     TransportUnavailable,
+    /// The worker process failed at the transport level: spawn failure,
+    /// a broken stdio pipe, a malformed JSON-RPC frame, or a JSON-RPC
+    /// `error` reply. Carries the worker's (or the OS's) message so the
+    /// failure is diagnosable instead of a bare `TransportUnavailable`.
+    WorkerFailed(String),
 }
 
 impl std::fmt::Display for DispatchError {
@@ -53,6 +58,9 @@ impl std::fmt::Display for DispatchError {
                     f,
                     "no transport: real dispatch rides agent-mesh (not in scaffold)"
                 )
+            }
+            DispatchError::WorkerFailed(msg) => {
+                write!(f, "worker failed: {msg}")
             }
         }
     }

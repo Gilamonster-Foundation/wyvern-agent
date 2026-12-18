@@ -7,6 +7,7 @@ members = [
     "crates/wyvern-hangar",
     "crates/wyvern-tools",
     "crates/wyvern-agent",
+
 ]
 
 [workspace.package]
@@ -26,7 +27,7 @@ wyvern-tools = { path = "crates/wyvern-tools", version = "0.6.20260608" }
 async-trait = "0.1"
 blake3 = "1"
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "process", "time"] }
 
 [profile.release]
 strip = true

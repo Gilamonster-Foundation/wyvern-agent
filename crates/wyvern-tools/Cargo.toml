@@ -1,6 +1,6 @@
 [package]
 name = "wyvern-tools"
-description = "The barest tool surface (ADR-0003): exactly read/write/edit/exec built in, everything else opt-in MCP. One Tool trait, one ToolRegistry; core tools are sandbox-confined, the McpBridge stub proves the seam a real stdio MCP client plugs into."
+description = "The barest tool surface (ADR-0003): exactly read/write/edit/exec built in, everything else opt-in MCP. One Tool trait, one ToolRegistry; core tools run in Mode::Confined (lexical hygiene) or Mode::Yolo (ADR-0004), the McpBridge stub proves the seam a real stdio MCP client plugs into."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

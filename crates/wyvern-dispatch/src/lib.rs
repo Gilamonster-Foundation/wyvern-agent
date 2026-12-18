@@ -16,9 +16,11 @@
 //! The [`SortieDispatcher`] trait is the load-bearing seam. The real
 //! implementation will:
 //!
-//! - reach workers as **newt-agent instances over `agent-mesh`** — the
-//!   [`SortieRequest`]/[`SortieDebrief`] payloads ride inside an
-//!   `agent-mesh` `SignedEnvelope` (wyvern invents no wire-crypto);
+//! - reach workers as **processes, by protocol**, never as linked
+//!   crates (ADR-0006). Over `agent-mesh`, the
+//!   [`SortieRequest`]/[`SortieDebrief`] payloads ride inside a
+//!   `SignedEnvelope` (wyvern invents no wire-crypto). A `newt worker`
+//!   over ACP/stdio is the first real worker (ADR-0005);
 //! - leash each worker with **`agent-bridle` `Caveats`** — a worker is
 //!   handed only the capabilities its sortie needs, never ambient
 //!   authority. Pilots are selected by the `Caveats` they can satisfy,

@@ -57,15 +57,17 @@ use wyvern_wire::{SortieDebrief, SortieRequest, Verdict};
 /// The result of one ACP round-trip: the worker's reply fields.
 ///
 /// Mirrors the `TaskReply` shape the `newt worker` server returns. The
-/// dispatcher only needs the diff and the empty-diff flag; the rest is
-/// carried for grading context and future scorecarding.
+/// dispatcher captures the diff itself — the worker's own `diff` field
+/// is advisory (findings 3/4: a worker that forgets to capture, or
+/// that leaves new files untracked, must not silently lose its patch).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerReply {
     /// The model that produced this reply (mandatory on the wire).
     pub model_id: String,
-    /// The captured workspace diff — the thing graded.
+    /// The worker's self-reported diff (advisory; the dispatcher's
+    /// captured diff supersedes it when non-empty).
     pub diff: String,
-    /// True when the captured diff is empty (a crash, not a candidate).
+    /// True when the worker self-reports an empty diff.
     pub empty_diff: bool,
 }
 
@@ -329,31 +331,155 @@ impl<C: AcpClient> WorkerDispatcher<C> {
     pub fn workspace(&self) -> &Path {
         &self.workspace
     }
+
+    /// Create a per-sortie git worktree for `sortie` under the
+    /// workspace's `.git/wyvern-worktrees/` directory (inside `.git`,
+    /// the one location git never scans as working-tree content),
+    /// branched from the current `HEAD`.
+    ///
+    /// Findings 3/4: a shared workspace accumulates edits across
+    /// sorties and loses untracked files from the captured diff. A
+    /// per-sortie worktree isolates each sortie's edits and lets the
+    /// dispatcher capture `git diff <base>` — including new files that
+    /// were staged with `git add -N` — against the exact base commit.
+    fn create_worktree(&self, sortie_id: &str) -> Result<PathBuf, DispatchError> {
+        let worktrees_dir = self.workspace.join(".git").join("wyvern-worktrees");
+        std::fs::create_dir_all(&worktrees_dir).map_err(|e| {
+            DispatchError::WorkerFailed(format!("cannot create worktrees dir: {e}"))
+        })?;
+        let wt_path = worktrees_dir.join(sortie_id);
+        // Remove any stale worktree from a prior run of the same sortie.
+        if wt_path.exists() {
+            let _ = std::fs::remove_dir_all(&wt_path);
+        }
+        // Create a detached worktree at HEAD for this sortie.
+        let output = std::process::Command::new("git")
+            .args([
+                "worktree",
+                "add",
+                "--detach",
+                wt_path.to_str().unwrap_or("."),
+            ])
+            .current_dir(&self.workspace)
+            .output()
+            .map_err(|e| DispatchError::WorkerFailed(format!("cannot spawn git worktree: {e}")))?;
+        if !output.status.success() {
+            return Err(DispatchError::WorkerFailed(format!(
+                "git worktree add failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
+        Ok(wt_path)
+    }
+
+    /// Remove the per-sortie worktree for `sortie_id` from the
+    /// workspace and prune git's worktree registry.
+    fn cleanup_worktree(&self, sortie_id: &str) {
+        let wt_path = self
+            .workspace
+            .join(".git")
+            .join("wyvern-worktrees")
+            .join(sortie_id);
+        let _ = std::process::Command::new("git")
+            .args([
+                "worktree",
+                "remove",
+                "--force",
+                wt_path.to_str().unwrap_or("."),
+            ])
+            .current_dir(&self.workspace)
+            .output();
+        let _ = std::process::Command::new("git")
+            .args(["worktree", "prune"])
+            .current_dir(&self.workspace)
+            .output();
+    }
+
+    /// Capture the diff of all changes in `worktree` against `base_rev`,
+    /// including new files that were added with `git add -N` (intent to
+    /// add). This is the dispatcher's authoritative diff — the worker's
+    /// self-reported diff is advisory.
+    fn capture_diff(&self, worktree: &Path, base_rev: &str) -> Result<String, DispatchError> {
+        // Stage all new files with intent-to-add so `git diff` sees them.
+        let _ = std::process::Command::new("git")
+            .args(["add", "-N", "."])
+            .current_dir(worktree)
+            .output();
+        // Capture the diff against the base revision.
+        let output = std::process::Command::new("git")
+            .args(["diff", base_rev])
+            .current_dir(worktree)
+            .output()
+            .map_err(|e| DispatchError::WorkerFailed(format!("cannot spawn git diff: {e}")))?;
+        if !output.status.success() {
+            return Err(DispatchError::WorkerFailed(format!(
+                "git diff failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    }
 }
 
 #[async_trait]
 impl<C: AcpClient> SortieDispatcher for WorkerDispatcher<C> {
     async fn scramble(&self, request: &SortieRequest) -> Result<SortieDebrief, DispatchError> {
-        let reply = self.client.run_sortie(&self.workspace, request).await?;
+        // Findings 3/4: isolate this sortie in its own git worktree so
+        // concurrent sorties don't stomp each other and new files are
+        // never lost from the captured diff.
+        let sortie_id = request.sortie().to_string();
+        let base_rev = self.base_revision().ok_or_else(|| {
+            DispatchError::WorkerFailed("workspace is not a git repository".into())
+        })?;
+        let worktree = self.create_worktree(&sortie_id)?;
+
+        // Drive the worker inside the per-sortie worktree.
+        let reply = self.client.run_sortie(&worktree, request).await;
+
+        // Capture the diff BEFORE cleaning up the worktree. The
+        // dispatcher's capture is authoritative; the worker's
+        // self-reported diff is advisory.
+        let captured_diff = match &reply {
+            Ok(_) => self.capture_diff(&worktree, &base_rev).ok(),
+            Err(_) => None,
+        };
+
+        // Clean up the worktree regardless of outcome.
+        self.cleanup_worktree(&sortie_id);
+
+        let reply = reply?;
+
+        // Use the dispatcher's captured diff if non-empty; otherwise
+        // fall back to the worker's self-reported diff.
+        let diff = captured_diff
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or_else(|| reply.diff.clone());
 
         // Patch, not prose: the diff is the candidate. An empty diff is
         // a crash, not a candidate — never graded.
-        if reply.empty_diff || reply.diff.trim().is_empty() {
+        if diff.trim().is_empty() {
             return Err(DispatchError::Empty(wyvern_wire::WireError::EmptyDiff));
         }
 
-        let context = format!(
-            "worker={} model={}",
-            self.workspace.display(),
-            reply.model_id
-        );
-        SortieDebrief::new(
-            request.sortie().clone(),
-            request.goal(),
-            reply.diff,
-            context,
-        )
-        .map_err(DispatchError::Empty)
+        let context = format!("worker={} model={}", worktree.display(), reply.model_id);
+        SortieDebrief::new(request.sortie().clone(), request.goal(), diff, context)
+            .map_err(DispatchError::Empty)
+    }
+}
+
+impl<C: AcpClient> WorkerDispatcher<C> {
+    /// Return the current `HEAD` revision of the workspace's git repo,
+    /// or `None` if the workspace is not a git repository.
+    fn base_revision(&self) -> Option<String> {
+        let output = std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&self.workspace)
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 }
 

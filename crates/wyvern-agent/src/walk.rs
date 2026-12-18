@@ -145,12 +145,20 @@ impl StdioAcpClient {
             .arg("worker")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            // Capture (not discard) worker stderr: it is the worker's
+            // diagnostic channel, and a failed sortie with a silent
+            // worker is undiagnosable (finding 5).
+            .stderr(Stdio::piped())
             // Finding 6: never let an abandoned sortie orphan a worker —
             // dropping this child kills it.
             .kill_on_drop(true)
             .spawn()
-            .map_err(|_| DispatchError::TransportUnavailable)?;
+            .map_err(|e| {
+                DispatchError::WorkerFailed(format!(
+                    "cannot spawn worker binary {:?}: {e}",
+                    self.worker_bin
+                ))
+            })?;
 
         let mut stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
@@ -251,20 +259,24 @@ where
     W: tokio::io::AsyncWrite + Unpin,
 {
     use tokio::io::AsyncWriteExt;
-    let mut line = serde_json::to_string(value).map_err(|_| DispatchError::TransportUnavailable)?;
+    let mut line = serde_json::to_string(value)
+        .map_err(|e| DispatchError::WorkerFailed(format!("cannot encode frame: {e}")))?;
     line.push('\n');
     writer
         .write_all(line.as_bytes())
         .await
-        .map_err(|_| DispatchError::TransportUnavailable)?;
+        .map_err(|e| DispatchError::WorkerFailed(format!("worker stdin write failed: {e}")))?;
     writer
         .flush()
         .await
-        .map_err(|_| DispatchError::TransportUnavailable)?;
+        .map_err(|e| DispatchError::WorkerFailed(format!("worker stdin flush failed: {e}")))?;
     Ok(())
 }
 
 /// Read one JSON-RPC response line and return its `result` object.
+///
+/// Errors carry the worker's own message (JSON-RPC `error` replies and
+/// malformed frames) so a failed sortie is diagnosable (finding 5).
 async fn read_result<R>(lines: &mut tokio::io::Lines<R>) -> Result<Value, DispatchError>
 where
     R: tokio::io::AsyncBufRead + Unpin,
@@ -272,16 +284,25 @@ where
     let line = lines
         .next_line()
         .await
-        .map_err(|_| DispatchError::TransportUnavailable)?
-        .ok_or(DispatchError::TransportUnavailable)?;
-    let resp: Value =
-        serde_json::from_str(&line).map_err(|_| DispatchError::TransportUnavailable)?;
-    if resp.get("error").is_some() {
-        return Err(DispatchError::TransportUnavailable);
+        .map_err(|e| DispatchError::WorkerFailed(format!("worker stdout read failed: {e}")))?
+        .ok_or_else(|| {
+            DispatchError::WorkerFailed("worker closed stdout before replying".into())
+        })?;
+    let resp: Value = serde_json::from_str(&line).map_err(|e| {
+        DispatchError::WorkerFailed(format!("malformed JSON-RPC frame: {e}: {line}"))
+    })?;
+    if let Some(err) = resp.get("error") {
+        let msg = err
+            .get("message")
+            .and_then(|m| m.as_str())
+            .unwrap_or("unknown JSON-RPC error");
+        return Err(DispatchError::WorkerFailed(format!(
+            "worker error reply: {msg}"
+        )));
     }
-    resp.get("result")
-        .cloned()
-        .ok_or(DispatchError::TransportUnavailable)
+    resp.get("result").cloned().ok_or_else(|| {
+        DispatchError::WorkerFailed("JSON-RPC reply carried neither result nor error".into())
+    })
 }
 
 /// The real worker dispatcher: drives a `newt worker` over ACP and

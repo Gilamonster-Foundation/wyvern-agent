@@ -71,5 +71,8 @@ async fn stdio_acp_client_reports_a_missing_worker_binary() {
         .await
         .expect_err("spawning a missing binary must fail");
 
-    assert_eq!(err, DispatchError::TransportUnavailable);
+    assert!(
+        matches!(err, DispatchError::WorkerFailed(_)),
+        "expected WorkerFailed with the spawn diagnostic, got {err:?}"
+    );
 }

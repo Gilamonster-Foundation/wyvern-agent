@@ -8,7 +8,7 @@
 > **Repo:** `Gilamonster-Foundation/wyvern-agent`
 > **Supersedes:** the rich built-in tool surface carried by the sibling
 > agent (`newt-agent`) as a chassis responsibility. Under the flipped
-> absorption direction (see the charter's supersession notice), wyvern is
+> absorption direction (see the charter's amendment log), wyvern is
 > the small base chassis; anything beyond the four core tools is opt-in.
 
 ## TL;DR
@@ -103,7 +103,7 @@ the `Tool` trait itself — a bridled tool is just another registry entry.
   accepted: it is the point.
 - **Neutral:** the twelve-crate map (ADR-0002) gains `wyvern-tools`; the
   crate-map reconciliation ADR (already flagged in the charter's
-  supersession notice) should absorb it.
+  crate map section) should absorb it.
 
 ## Alternatives considered
 

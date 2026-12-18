@@ -121,6 +121,17 @@ impl StdioAcpClient {
         self
     }
 
+    /// Run one sortie session. Public so integration tests can drive
+    /// the real stdio transport against a scripted stdio worker (the
+    /// `AcpClient` trait method is sealed behind the same logic).
+    pub async fn run_sortie_for_test(
+        &self,
+        workspace: &Path,
+        request: &SortieRequest,
+    ) -> Result<WorkerReply, DispatchError> {
+        self.run_sortie_inner(workspace, request).await
+    }
+
     /// Spawn the worker and drive one sortie session.
     async fn run_sortie_inner(
         &self,
@@ -135,6 +146,9 @@ impl StdioAcpClient {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
+            // Finding 6: never let an abandoned sortie orphan a worker —
+            // dropping this child kills it.
+            .kill_on_drop(true)
             .spawn()
             .map_err(|_| DispatchError::TransportUnavailable)?;
 
@@ -205,7 +219,12 @@ impl StdioAcpClient {
 
         // Close the session and let the worker exit.
         let _ = stdin.shutdown().await;
-        let _ = child.wait().await;
+        // Reap the worker with a bounded wait: a worker that ignores
+        // stdin EOF must not hang the dispatcher (finding 6). On
+        // timeout the child is killed (kill_on_drop guarantees no
+        // orphan), and the sortie result — already in hand — stands.
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait()).await;
+        let _ = waited;
 
         Ok(WorkerReply {
             model_id,

@@ -1,0 +1,17 @@
+[package]
+name = "wyvern-scripted-worker"
+version = "0.6.20260608"
+edition = "2021"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "A scripted ACP stdio worker for the wyvern-agent Walk-gate transport tests"
+publish = false
+
+[[bin]]
+name = "wyvern-scripted-worker"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true

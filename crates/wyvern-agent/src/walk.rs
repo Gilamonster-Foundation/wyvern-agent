@@ -620,17 +620,48 @@ mod tests {
         "--- a/x\n+++ b/x\n@@\n+added line\n".to_string()
     }
 
+    /// A throwaway git workspace for dispatcher tests: findings 3/4
+    /// made the dispatcher capture `git diff <base>` inside a
+    /// per-sortie worktree, so the workspace must be a git repo.
+    fn git_workspace(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("wyvern-walk-unit-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .expect("git spawns");
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.email", "walk-unit@test"]);
+        run(&["config", "user.name", "Walk Unit"]);
+        std::fs::write(dir.join("walk.txt"), "base\n").unwrap();
+        run(&["add", "walk.txt"]);
+        run(&["commit", "-q", "-m", "base"]);
+        dir
+    }
+
     #[tokio::test]
     async fn worker_dispatcher_produces_a_debrief() {
         let client = FakeAcp {
             diff: sample_diff(),
             empty: false,
         };
-        let dispatcher = WorkerDispatcher::new(client, "/tmp/walk");
+        let workspace = git_workspace("debrief");
+        let dispatcher = WorkerDispatcher::new(client, &workspace);
         let req = SortieRequest::new("add a line", 0).unwrap();
         let debrief = dispatcher.scramble(&req).await.unwrap();
         assert_eq!(debrief.goal(), "add a line");
         assert!(debrief.diff().contains("+added line"));
+        let _ = std::fs::remove_dir_all(&workspace);
     }
 
     #[tokio::test]
@@ -639,13 +670,15 @@ mod tests {
             diff: String::new(),
             empty: true,
         };
-        let dispatcher = WorkerDispatcher::new(client, "/tmp/walk");
+        let workspace = git_workspace("empty");
+        let dispatcher = WorkerDispatcher::new(client, &workspace);
         let req = SortieRequest::new("add a line", 0).unwrap();
         let err = dispatcher.scramble(&req).await.unwrap_err();
         assert!(matches!(
             err,
             DispatchError::Empty(wyvern_wire::WireError::EmptyDiff)
         ));
+        let _ = std::fs::remove_dir_all(&workspace);
     }
 
     #[tokio::test]
@@ -706,9 +739,11 @@ mod tests {
             diff: sample_diff(),
             empty: false,
         };
-        let dispatcher = WorkerDispatcher::new(client, "/tmp/walk");
+        let workspace = git_workspace("full-walk");
+        let dispatcher = WorkerDispatcher::new(client, &workspace);
         let req = SortieRequest::new(state.goal(), state.round()).unwrap();
         let debrief = dispatcher.scramble(&req).await.unwrap();
+        let _ = std::fs::remove_dir_all(&workspace);
 
         let arbiter = SingleVoterArbiter::new(AdditivePatchPolicy);
         let outcome = arbiter.outcome(&debrief).await;
